@@ -1,0 +1,8 @@
+**
+!requirements.txt
+!src
+!web
+web/node_modules
+web/dist
+web/*.tmp.mjs
+**/__pycache__
