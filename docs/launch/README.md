@@ -1,12 +1,12 @@
 # Launch kit
 
-Nothing here has been published. The links work only once the GitHub repository and the Space exist.
+Nothing here has been published. The repository and the Space are online.
 
 ## Before you post
 
-- [ ] Push the repository, and wait for the CI to build the Docker image.
-- [ ] Publish the Space, then open a shared report in a private window.
-- [ ] **Fix the demo dataset's own card first.** DatasetDoctor flags it for no license, no provenance and no methodology. The first commenter will notice.
+- [x] Push the repository, and wait for the CI to build the Docker image.
+- [x] Publish the Space, and open a shared report on it.
+- [ ] **Fix the demo dataset's own card first.** DatasetDoctor flags it for no license and no methodology. The first commenter will notice.
 - [ ] Be ready to answer: "Where does this market data come from, and are you allowed to redistribute it?"
 - [ ] Look at one large and one small dataset on the live Space, in case Hugging Face is limiting requests.
 

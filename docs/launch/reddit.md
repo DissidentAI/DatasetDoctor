@@ -6,7 +6,7 @@
 
 I kept writing the same notebook every time I picked up a new dataset, so I turned it into a small open source tool.
 
-You give it a Hugging Face dataset. It combines the statistics the Hub already publishes with a sample of 1,000 evenly spaced rows and the footers of a few Parquet files. Then it reports things like values written as `?` instead of null, columns capped at 99999, neighbouring duplicates, schema drift between files, or a card with no license or provenance.
+You give it a Hugging Face dataset. It combines the statistics the Hub already publishes with a sample of 1,000 evenly spaced rows, and compares the schemas of a few Parquet files. Then it reports things like values written as `?` instead of null, columns capped at 99999, neighbouring duplicates, schema drift between files, or a card with no license or provenance.
 
 An example on Adult Census Income: the official statistics report no missing value at all, but the sample finds 154 `?` in workclass, occupation and native.country. It also points out that capital.gain tops out at exactly 99,999.
 

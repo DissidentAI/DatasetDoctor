@@ -100,13 +100,13 @@ class _Formatter(string.Formatter):
 
 REASONS = {
     "en": {
-        "rate_limited": "Hugging Face limited the request rate",
+        "rate_limited": "the request rate limit was reached",
         "timeout": "the request timed out",
         "unavailable": "the service did not answer correctly",
         "invalid": "the answer could not be read",
     },
     "fr": {
-        "rate_limited": "Hugging Face a limité le débit des requêtes",
+        "rate_limited": "la limite de débit des requêtes a été atteinte",
         "timeout": "la requête a expiré",
         "unavailable": "le service n’a pas répondu correctement",
         "invalid": "la réponse était illisible",

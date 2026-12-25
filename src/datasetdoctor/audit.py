@@ -15,7 +15,8 @@ from .checks.docs import declared_license
 from .checks.market import detect_roles
 from .hub import TECHNICAL_FAILURES, Fetch, HubClient, Meter
 from .ids import DatasetRef
-from .model import Evidence, SampleRow, Window, make_column
+from .model import MEDIA, Evidence, SampleRow, Window, make_column
+from .rowgroups import MAX_UNCOMPRESSED, Group, covering, list_groups
 
 SCHEMA_VERSION = 1
 PARQUET_EXPLORER = "https://dissidentai.github.io/ParquetExplorer/"
@@ -43,6 +44,14 @@ def plan_windows(total: int, windows: int, length: int) -> list[Window]:
         return [Window(start, min(length, total - start)) for start in range(0, total, length)]
     last = total - length
     return [Window(round(i * last / (windows - 1)), length) for i in range(windows)]
+
+
+def _spread(windows: list[Window]) -> list[Window]:
+    """Both ends first, then the middle outwards: a partial read still spans the whole split."""
+    if len(windows) < 3:
+        return list(windows)
+    middle = (len(windows) - 1) / 2
+    return sorted(windows, key=lambda w: (w not in (windows[0], windows[-1]), abs(windows.index(w) - middle)))
 
 
 class Audit:
@@ -108,11 +117,10 @@ class Audit:
                          "viewer_rows": ev.viewer_rows, "config": ev.config, "split": ev.split})
 
         where = {"dataset": ev.dataset, "config": ev.config}
-        info, ev.statistics, ev.parquet, _ = await asyncio.gather(
+        info, ev.statistics, ev.parquet = await asyncio.gather(
             self._step("info", client.viewer(meter, "info", **where)),
             self._step("statistics", client.viewer(meter, "statistics", **where, split=ev.split)),
             self._step("parquet", client.viewer(meter, "parquet", **where)),
-            self._sample(ev),
         )
         if ev.statistics.ok and not isinstance(ev.statistics.data.get("statistics"), list):
             ev.statistics.state = "invalid"
@@ -129,6 +137,7 @@ class Audit:
                 if f.get("split") == ev.split and f.get("config") == ev.config
             ]
         await self._footers(ev)
+        await self._sample(ev)
         return available
 
     def _select(self, ev: Evidence, available: list[dict[str, str]]) -> None:
@@ -157,66 +166,161 @@ class Audit:
                 ev.viewer_partial = ev.viewer_partial and ev.rows_estimated
 
     async def _sample(self, ev: Evidence) -> None:
+        """Read the planned windows: from Parquet when it is cheap, else through the row API."""
         limits = self.client.limits
         if ev.viewer_rows == 0:
             ev.sample_state = "empty"
             return
-        # The first window tells us how heavy a row is, and the row count if /size did not.
-        head = Window(0, min(limits.window_rows, ev.viewer_rows or limits.window_rows))
-        first = await self._window(ev, head)
-        for pause in limits.backoff_s:
-            if first.state != "rate_limited" or not await self._pause(pause):
+        groups = self._readable_groups(ev)
+        planned = plan_windows(ev.viewer_rows or 0, limits.sample_windows, limits.window_rows)
+        for w in planned:
+            w.state = "waiting"
+        if groups and planned:
+            # While the row API is on pause, a heavier direct read beats making the visitor wait.
+            paused = self.client.pace.delay() > 0.5
+            allowed = self.meter.bytes_left - 500_000 if paused else limits.direct_bytes
+            if self._cost(groups, planned) <= allowed:
+                await self._direct(ev, groups, planned)
+        reason = await self._row_api(ev, planned)
+        # Whatever the API refused: read it from the file while the budget allows, then ask again later.
+        if groups:
+            await self._direct(ev, groups, [w for w in planned if w.state != "ok"])
+        for _ in range(2):
+            refused = [w for w in planned if w.state == "rate_limited"]
+            if not refused:
                 break
-            first = await self._window(ev, head)
-        if not first.ok:
-            await self._first_rows(ev, first.state)
-            return
-        if ev.viewer_rows is None:
-            ev.viewer_rows = first.data.get("num_rows_total")
-            ev.total_rows = ev.total_rows if ev.total_rows is not None else ev.viewer_rows
-            ev.viewer_partial = ev.viewer_partial or bool(first.data.get("partial"))
-        if not ev.rows:
-            ev.sample_state = "empty"
-            return
-        # Reserve a quarter of the byte budget for footers and slower metadata calls.
-        per_row = max(1, first.bytes // max(1, len(ev.rows)))
-        spare = self.meter.bytes_left - limits.max_bytes // 4
-        length = min(limits.window_rows, max(1, spare // max(1, (limits.sample_windows - 1) * per_row)))
-        if spare > 0:
-            planned = plan_windows(ev.viewer_rows or 0, limits.sample_windows, limits.window_rows)[1:]
-            for w in planned:
-                w.length = min(w.length, length)
-            await asyncio.gather(*(self._window(ev, w) for w in planned))
-            for pause in limits.backoff_s:
-                refused = [w for w in planned if w.state == "rate_limited"]
-                if not refused or not await self._pause(pause):
+            for w in refused:  # one at a time: the point is to slow down
+                if (await self._window(ev, w)).state == "rate_limited":
                     break
-                for w in refused:  # one at a time: the point is to slow down
-                    await self._window(ev, w)
+        for w in planned:
+            if w.state != "ok" and not any(w is known for known in ev.windows):
+                ev.windows.append(w)
+        if not ev.rows:
+            ev.windows = []
+            if ev.viewer_rows == 0:
+                ev.sample_state = "empty"
+            else:
+                await self._first_rows(ev, reason)
+            return
         ev.rows = sorted({r.idx: r for r in ev.rows}.values(), key=lambda r: r.idx)
         ev.windows.sort(key=lambda w: w.start)
         ev.sample_state = "ok"
 
-    async def _pause(self, seconds: float) -> bool:
-        """Wait before a retry, unless the audit would run out of time."""
-        if self.meter.seconds_left < seconds + 8:
-            return False
-        await asyncio.sleep(seconds)
+    # Straight from Parquet
+
+    @staticmethod
+    def _readable_groups(ev: Evidence) -> list[Group]:
+        """Row groups of the split, when all its files are known and hold no images or audio."""
+        metas = [f["_meta"] for f in ev.footers]
+        if not metas or len(metas) != len(ev.parquet_files) or not ev.columns:
+            return []
+        if any(c.kind == "media" or any(m in c.type for m in MEDIA) for c in ev.columns):
+            return []
+        if sum(m.num_rows for m in metas) != ev.viewer_rows:
+            return []  # the file list and the row count describe different revisions
+        return [g for g in list_groups(metas)]
+
+    @staticmethod
+    def _cost(groups: list[Group], windows: list[Window]) -> int:
+        needed = {g for w in windows for g in covering(groups, w.start, w.length)}
+        if any(g.uncompressed > MAX_UNCOMPRESSED for g in needed):
+            return 10**12
+        return sum(g.size for g in needed)
+
+    async def _direct(self, ev: Evidence, groups: list[Group], windows: list[Window]) -> None:
+        room = self.meter.bytes_left - 500_000
+        chosen: list[Window] = []
+        for w in _spread(windows):
+            if self._cost(groups, [*chosen, w]) <= room:
+                chosen.append(w)
+        jobs: dict[Group, list[Window]] = {}
+        for w in chosen:
+            for g in covering(groups, w.start, w.length):
+                if g.size + 1024 > self.meter.limits.max_response_bytes:
+                    break
+                jobs.setdefault(g, []).append(w)
+        found: dict[int, list[SampleRow]] = {}
+
+        async def read(group: Group, wanted: list[Window]) -> None:
+            url = ev.parquet_files[group.file]["url"]
+            meta = ev.footers[group.file]["_meta"]
+            result = await self._step("row-groups", self.client.row_group(
+                self.meter, url, meta, group, [(w.start, w.length) for w in wanted]))
+            for w, rows in zip(wanted, result.data if result.ok else []):
+                found.setdefault(w.start, []).extend(SampleRow(i, row) for i, row in rows)
+                if len(found[w.start]) == w.length:
+                    w.state, w.rows = "ok", w.length
+                    ev.rows.extend(found[w.start])
+                    await self._keep(ev, w)
+
+        await asyncio.gather(*(read(g, ws) for g, ws in jobs.items()))
+
+    # Through the row API
+
+    async def _row_api(self, ev: Evidence, planned: list[Window]) -> str:
+        """Fill the windows that are still missing. Returns the state of the first call."""
+        limits = self.client.limits
+        todo = [w for w in planned if w.state != "ok"]
+        if planned and not todo:
+            return "ok"
+        # The first window tells us how heavy a row is, and the row count if /size did not.
+        head = todo[0] if todo else Window(0, limits.window_rows, "waiting")
+        before = len(ev.rows)
+        first = await self._window(ev, head)
+        if not first.ok:
+            for w in todo:
+                w.state = first.state
+            return first.state
+        if ev.viewer_rows is None:
+            ev.viewer_rows = first.data.get("num_rows_total")
+            ev.total_rows = ev.total_rows if ev.total_rows is not None else ev.viewer_rows
+            ev.viewer_partial = ev.viewer_partial or bool(first.data.get("partial"))
+            planned += plan_windows(ev.viewer_rows or 0, limits.sample_windows, limits.window_rows)[1:]
+            todo = [head, *planned]
+        # Reserve a quarter of the byte budget for slower metadata calls.
+        per_row = max(1, first.bytes // max(1, len(ev.rows) - before))
+        spare = self.meter.bytes_left - limits.max_bytes // 4
+        length = min(limits.window_rows, max(1, spare // max(1, (limits.sample_windows - 1) * per_row)))
+        if spare > 0:
+            for w in todo[1:]:
+                w.length = min(w.length, length)
+            await asyncio.gather(*(self._window(ev, w) for w in todo[1:]))
+        return "ok"
+
+    async def _my_turn(self) -> bool:
+        """Wait for the shared pace, unless that takes too long for one visitor."""
+        while (delay := self.client.pace.delay()) > 0:
+            if delay > self.client.limits.queue_s or self.meter.seconds_left < delay + 8:
+                return False
+            await asyncio.sleep(delay)
+        self.client.pace.take()
         return True
 
     async def _window(self, ev: Evidence, window: Window) -> Fetch:
-        result = await self._step("rows", self.client.viewer(
-            self.meter, "rows", dataset=ev.dataset, config=ev.config, split=ev.split,
-            offset=window.start, length=window.length,
-        ))
+        async def call() -> Fetch:
+            if not await self._my_turn():
+                return Fetch("rate_limited", detail="shared pace")
+            answer = await self.client.viewer(
+                self.meter, "rows", dataset=ev.dataset, config=ev.config, split=ev.split,
+                offset=window.start, length=window.length,
+            )
+            if answer.state == "rate_limited":
+                self.client.pace.refused()
+            elif answer.ok:
+                self.client.pace.accepted()
+            return answer
+
+        result = await self._step("rows", call())
         window.state = result.state
         if result.ok:
             self._take_rows(ev, result, window)
-        if result.ok or window.start:
-            if window not in ev.windows:
-                ev.windows.append(window)
-            await self.emit({"type": "window", **asdict(window)})
+            await self._keep(ev, window)
         return result
+
+    async def _keep(self, ev: Evidence, window: Window) -> None:
+        if not any(window is known for known in ev.windows):
+            ev.windows.append(window)
+        await self.emit({"type": "window", **asdict(window)})
 
     async def _first_rows(self, ev: Evidence, reason: str) -> None:
         """Fallback when random access is not available: the preview of the first rows."""
@@ -260,7 +364,7 @@ class Audit:
 
     def _degraded(self, ev: Evidence) -> list[str]:
         """Technical failures that still hurt the report, retries included."""
-        lost = {s["state"] for s in self.sources if s["name"] != "rows"}
+        lost = {s["state"] for s in self.sources if s["name"] not in {"rows", "row-groups"}}
         lost |= {w.state for w in ev.windows}
         if ev.sample_state not in {"ok", "empty"} or any(s["name"] == "first-rows" for s in self.sources):
             lost |= {s["state"] for s in self.sources if s["name"] == "rows"}
@@ -326,7 +430,7 @@ class Audit:
             "parquet": {
                 "state": ev.parquet.state,
                 "files": len(ev.parquet_files),
-                "footers": [{k: v for k, v in f.items() if k != "columns"} for f in ev.footers],
+                "footers": [{k: v for k, v in f.items() if k not in {"columns", "_meta"}} for f in ev.footers],
             },
             "ohlcv": detect_roles(ev.columns) or None,
             "checks": [{**asdict(c), "group": c.group} for c in checks],

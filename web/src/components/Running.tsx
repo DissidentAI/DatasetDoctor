@@ -1,11 +1,11 @@
 import type { Progress } from "../audit";
-import { bytes, compact } from "../format";
+import { bytes, compact, integer } from "../format";
 import { useStrings } from "../strings";
 import type { Ref } from "../types";
 import { Core } from "./Core";
 import { DatasetName } from "./DatasetName";
 
-const ORDER = ["hub", "splits", "is-valid", "size", "readme", "info", "statistics", "parquet", "rows", "footer"];
+const ORDER = ["hub", "splits", "is-valid", "size", "readme", "info", "statistics", "parquet", "footer", "rows"];
 
 export function Running({ target, progress }: { target: Ref; progress: Progress }) {
   const { t, lang } = useStrings();
@@ -21,14 +21,14 @@ export function Running({ target, progress }: { target: Ref; progress: Progress 
       </p>
       <ul className="steps">
         {ORDER.map((name) => {
-          const seen = progress.steps.filter((s) => s.name === name);
-          const last = seen.at(-1);
           const rows = name === "rows";
-          const read = seen.filter((s) => s.state === "ok").length;
+          const seen = progress.steps.filter((s) => s.name === name || (rows && s.name === "row-groups"));
+          const last = seen.at(-1);
+          const read = progress.windows.reduce((n, w) => n + (w.state === "ok" ? w.rows : 0), 0);
           const bad = rows ? (last?.state === "ok" ? undefined : last) : seen.find((s) => s.state !== "ok");
           return (
             <li key={name} className={!last ? "waiting" : bad ? "bad" : "ok"}>
-              <span>{t.stepNames[name]}{rows && read > 0 && ` (${read}/10)`}</span>
+              <span>{t.stepNames[name]}{rows && read > 0 && ` (${integer(read, lang)})`}</span>
               <span>{last ? t.states[bad?.state ?? last.state] ?? last.state : t.states.waiting}</span>
             </li>
           );

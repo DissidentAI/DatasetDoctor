@@ -6,31 +6,39 @@ Measured on 24 and 25 December 2026, on Windows 11 with Python 3.14, Node 26 and
 
 | Suite | Command | Result |
 | --- | --- | --- |
-| Python, offline | `pytest` | 122 passed |
+| Python, offline | `pytest` | 135 passed |
 | Python, real API | `pytest -m live` | 4 passed |
 | Web | `npm --prefix web test` | 6 passed |
 
 The [first CI run](https://github.com/DissidentAI/DatasetDoctor/actions/runs/51695050380), on Linux, also passed: offline tests with Python 3.11 and 3.13, web tests and build, and the Docker image, which was built, started and answered its health check.
 
-The offline suite runs against a simulated Hugging Face. It covers invalid and hostile addresses, private and gated datasets, missing or pending statistics, no license, no README, timeouts, rate limits, a 7.69 billion row dataset, an empty dataset, the byte budget, a server that ignores range requests, redirects to other hosts, and inputs built to slow down text matching.
+The offline suite runs against a simulated Hugging Face. It covers invalid and hostile addresses, private and gated datasets, missing or pending statistics, no license, no README, timeouts, rate limits, a 7.69 billion row dataset, an empty dataset, the byte budget, a server that ignores range requests, damaged files, redirects to other hosts, and inputs built to slow down text matching.
+
+Both ways of reading rows, straight from Parquet and through the row API, returned identical rows on `scikit-learn/adult-census-income` and `openai/gsm8k`.
 
 ## Real datasets
 
-One run each, in this order, within one minute.
+Audits run on the public Space. The last six columns come from the reports.
 
 | Dataset | Declared size | Rows read | Transferred | Requests | Time | Pass / warning / not checked / error |
 | --- | --- | --- | --- | --- | --- | --- |
-| DissidentAI/OHLCV-1m-PARQUET_1992_2026_MARKET_DATA | 87.7 GB | 1,000 | 220 KB | 24 | 1.7 s | 23 / 4 / 2 / 0 |
-| scikit-learn/adult-census-income | 530 KB | 1,000 | 97 KB | 20 | 1.5 s | 19 / 5 / 0 / 0 |
-| stanfordnlp/imdb | 83.4 MB | 1,000 | 629 KB | 20 | 1.7 s | 17 / 6 / 1 / 0 |
-| ylecun/mnist | 18.2 MB | 1,000 | 817 KB | 22 | 2.9 s | 16 / 2 / 6 / 0 |
-| HuggingFaceFW/fineweb | 108 TB | 900, rate limited | 1.9 MB | 26 | 10.3 s | 19 / 3 / 1 / 0 |
-| allenai/c4 | 239 GB converted | 73, rate limited | 2.1 MB | 24 | 8.1 s | 19 / 3 / 1 / 0 |
+| DissidentAI/OHLCV-1m-PARQUET_1992_2026_MARKET_DATA | 87.7 GB | 1,000 | 236 KB | 24 | 0.9 s | 24 / 3 / 2 / 0 |
+| scikit-learn/adult-census-income | 530 KB | 1,000 | 201 KB | 30 | 0.3 s | 19 / 5 / 0 / 0 |
+| stanfordnlp/imdb | 83.4 MB | 1,000 | 635 KB | 20 | 0.4 s | 17 / 6 / 1 / 0 |
+| openai/gsm8k | 5.89 MB | 1,000 | 2.37 MB | 26 | 0.6 s | 20 / 2 / 1 / 0 |
+| fancyzhx/ag_news | 19.8 MB | 1,000 | 2 MB | 36 | 0.5 s | 19 / 4 / 1 / 0 |
+| rajpurkar/squad | 16.3 MB | 1,000 | 1.85 MB | 32 | 0.7 s | 18 / 4 / 1 / 0 |
+| ylecun/mnist | 18.2 MB | 100, rate limited | 573 KB | 13 | 0.3 s | 16 / 2 / 6 / 0 |
+| HuggingFaceFW/fineweb | 108 TB | 65, rate limited | 2.14 MB | 15 | 1.4 s | 19 / 3 / 1 / 0 |
 | bigcode/the-stack (gated) | not public | 0 | 48 KB | 2 | 0.4 s | 0 / 2 / 21 / 0 |
 
 `nobody-xyz/does-not-exist-123` stops with "No public dataset with this name".
 
-The two rate-limited runs show a real constraint: several large audits in a row exceed what Hugging Face allows an anonymous address. The reports said so.
+## Many visitors at once
+
+The first version read every row through Hugging Face's row API, which blocks an address that asks too fast. On the public Space, two of three audits run one after another got only 100 rows.
+
+With the current version, ten different datasets requested at the same moment on the Space were all answered within 2.5 seconds. Eight reports were complete. `ylecun/mnist` (images) and `HuggingFaceFW/fineweb` (108 TB), which still depend on the row API, got a partial sample and said so.
 
 ## Interface
 
@@ -45,6 +53,5 @@ Checked in Chrome at 390, 1280 and 1440 pixels wide: no horizontal overflow and 
 
 ## Not tested
 
-- A real audit inside the Docker container. The CI only checks that the server answers.
-- Deployment on Hugging Face Spaces, and link previews on X, Reddit and LinkedIn, which need a public address.
+- Link previews as X, Reddit and LinkedIn display them. The tags and the card are served correctly.
 - Safari, Firefox and screen readers.

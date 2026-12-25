@@ -13,13 +13,17 @@ class Limits:
     request_timeout_s: float = 10.0
     audit_deadline_s: float = 30.0
     max_bytes: int = 12 * MB
-    max_requests: int = 40
+    max_requests: int = 60  # redirects count too
     max_response_bytes: int = 4 * MB
     sample_windows: int = 10
     window_rows: int = 100
     concurrency: int = 4
-    # Pauses before asking again for rows that Hugging Face refused with "429 Too Many Requests".
-    backoff_s: tuple[float, ...] = (2.0, 4.0)
+    # Rows are read straight from Parquet when that costs no more than this.
+    direct_bytes: int = 5 * MB
+    # The row API blocks an address that asks too fast, so all audits share one pace.
+    row_calls_per_minute: int = 30
+    cooldown_s: float = 4.0
+    queue_s: float = 12.0
     footer_files: int = 3
     footer_tail_bytes: int = 64 * KB
     max_footer_bytes: int = 2 * MB

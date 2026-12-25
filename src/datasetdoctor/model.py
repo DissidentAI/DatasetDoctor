@@ -112,7 +112,7 @@ class Evidence:
 
 _NUMBER = ("int", "uint", "float", "double", "decimal")
 _TIME = ("timestamp", "date", "time", "duration")
-_MEDIA = {"Image", "Audio", "Video", "Pdf", "Nifti", "Mesh"}
+MEDIA = {"Image", "Audio", "Video", "Pdf", "Nifti", "Mesh"}
 
 
 def describe_type(spec: Any) -> tuple[str, str]:
@@ -138,7 +138,7 @@ def describe_type(spec: Any) -> tuple[str, str]:
         return dtype, "other"
     if kind == "ClassLabel":
         return "ClassLabel", "category"
-    if kind in _MEDIA:
+    if kind in MEDIA:
         return kind, "media"
     if kind in {"Sequence", "List", "LargeList"}:
         return f"list<{describe_type(spec.get('feature'))[0]}>", "list"

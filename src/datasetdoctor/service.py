@@ -67,6 +67,12 @@ class AuditService:
             raise entry[1]
         return entry[1]
 
+    def last(self, ref: DatasetRef) -> dict[str, Any] | None:
+        """The best report known for this dataset, even if it is due for a new audit. Never audits."""
+        entry = self._cache.get(self._key(ref))
+        recent = entry[1] if entry and not isinstance(entry[1], AuditError) else None
+        return self._complete.get(self._key(ref)) or recent
+
     def _store(self, ref: DatasetRef, value: Any, ttl: float) -> None:
         self._cache[self._key(ref)] = (time.monotonic() + ttl, value)
         while len(self._cache) > self._max:

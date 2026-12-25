@@ -25,4 +25,6 @@ tags:
 
 No account, no token, no GPU. Private and gated rows are never read.
 
+Code, method and limits: [github.com/DissidentAI/DatasetDoctor](https://github.com/DissidentAI/DatasetDoctor) (MIT).
+
 Made by DissidentAI. Not affiliated with Hugging Face.

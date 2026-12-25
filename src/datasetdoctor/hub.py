@@ -13,6 +13,7 @@ import io
 import json
 import struct
 import time
+from collections import deque
 from dataclasses import dataclass, field
 from typing import Any, Literal
 from urllib.parse import quote, urljoin, urlsplit
@@ -21,6 +22,7 @@ import httpx
 
 from . import __version__
 from .limits import DEFAULT_LIMITS, Limits
+from .rowgroups import Group, decode
 
 HUB = "https://huggingface.co"
 VIEWER = "https://datasets-server.huggingface.co"
@@ -80,9 +82,41 @@ class Meter:
         return max(0, self.limits.max_bytes - self.bytes)
 
 
+class Pace:
+    """Shared by every audit of the process: a budget of row API calls, and a pause after a refusal."""
+
+    def __init__(self, per_minute: int, cooldown_s: float):
+        self.per_minute, self.cooldown_s = per_minute, cooldown_s
+        self._calls: deque[float] = deque()
+        self._blocked_until = 0.0
+        self._refusals = 0
+
+    def delay(self) -> float:
+        now = time.monotonic()
+        while self._calls and now - self._calls[0] > 60:
+            self._calls.popleft()
+        full = self._calls[0] + 60 - now if len(self._calls) >= self.per_minute else 0.0
+        return max(full, self._blocked_until - now, 0.0)
+
+    def take(self) -> None:
+        self._calls.append(time.monotonic())
+
+    def accepted(self) -> None:
+        self._refusals = 0
+
+    def refused(self) -> None:
+        """4 seconds, then 8, then 16... Calls already in flight count as one refusal."""
+        now = time.monotonic()
+        if now < self._blocked_until:
+            return
+        self._blocked_until = now + min(60.0, self.cooldown_s * 2 ** self._refusals)
+        self._refusals += 1
+
+
 class HubClient:
     def __init__(self, limits: Limits = DEFAULT_LIMITS, transport: httpx.AsyncBaseTransport | None = None):
         self.limits = limits
+        self.pace = Pace(limits.row_calls_per_minute, limits.cooldown_s)
         # trust_env=False: never pick up a .netrc or HF credentials from the host machine.
         self._http = httpx.AsyncClient(
             transport=transport,
@@ -226,15 +260,29 @@ class HubClient:
             return Fetch("invalid", http=first.http, bytes=first.bytes, ms=first.ms, detail=type(error).__name__)
         return first
 
-    async def _range(self, meter: Meter, url: str, length: int) -> Fetch:
+    async def _range(self, meter: Meter, url: str, length: int, start: int | None = None) -> Fetch:
+        """The last `length` bytes of a file, or `length` bytes from `start`."""
+        wanted = f"bytes=-{length}" if start is None else f"bytes={start}-{start + length - 1}"
         # The cap protects us if a server ignores Range and starts sending the whole file.
-        result = await self.fetch(
-            meter, url, expect="bytes", headers={"Range": f"bytes=-{length}"}, cap=length + 1024
-        )
+        result = await self.fetch(meter, url, expect="bytes", headers={"Range": wanted}, cap=length + 1024)
         if result.ok:
             if result.http != 206 and len(result.data[0]) > length:
                 result.state = "invalid"
             result.data = result.data[0]
+        return result
+
+    async def row_group(self, meter: Meter, url: str, meta: Any, group: Group, spans: list[tuple[int, int]]) -> Fetch:
+        """Download one row group and return the rows of each (start, length) span."""
+        result = await self._range(meter, url, group.size, group.start)
+        if not result.ok:
+            return result
+        if len(result.data) != group.size:
+            result.state = "invalid"
+            return result
+        try:
+            result.data = [await asyncio.to_thread(decode, meta, group, result.data, *span) for span in spans]
+        except Exception as error:  # pyarrow raises several types on malformed input
+            result.state, result.detail, result.data = "invalid", type(error).__name__, None
         return result
 
 
@@ -255,4 +303,5 @@ def _parse_footer(footer: bytes) -> dict[str, Any]:
         "created_by": meta.created_by,
         "compression": sorted(compression),
         "footer_bytes": len(footer),
+        "_meta": meta,
     }

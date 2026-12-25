@@ -4,6 +4,8 @@
 
 [![Buy me a coffee](https://img.shields.io/badge/Buy_me_a_coffee-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=black)](https://gist.github.com/DissidentAI/13586888094ffe224583055533c2e876)
 
+**[Try it on Hugging Face](https://huggingface.co/spaces/DissidentAI/DatasetDoctor)**, no account needed.
+
 **Check your dataset before you train.** Paste the address of any public Hugging Face dataset and get a readable report in a few seconds, without downloading the dataset.
 
 ![A live check of a dataset with 7.69 billion rows](docs/media/demo.gif)
@@ -75,15 +77,15 @@ Optional parameters: `config`, `split`, `lang=fr`, `refresh=true`. Interactive d
 ## How it works
 
 1. Read the public card metadata, subsets, row counts, schema, Parquet file list and [official statistics](https://huggingface.co/docs/dataset-viewer/en/statistics).
-2. Read 10 evenly spaced windows of 100 rows through the [dataset viewer API](https://huggingface.co/docs/dataset-viewer/quick_start). The positions are fixed, so the same revision always gives the same sample.
-3. Read the footers of up to 3 Parquet files with HTTP range requests, to compare their schemas. Data pages are never downloaded.
+2. Read the footers of up to 3 Parquet files with HTTP range requests, to compare their schemas.
+3. Read 10 evenly spaced windows of 100 rows. When the row groups holding them weigh 5 MB or less, they are read straight from the Parquet file. Otherwise the [dataset viewer API](https://huggingface.co/docs/dataset-viewer/quick_start) returns the rows. Both give the same rows, and the positions are fixed, so the same revision always gives the same sample.
 4. Run the checks and say, for each one, whether it used metadata, statistics, the sample or the README.
 
 | Limit per audit | Value |
 | --- | --- |
 | Rows | 1,000 |
 | Data transferred | 12 MB |
-| Requests | 40 |
+| Requests | 60 |
 | Time | 30 seconds |
 
 Every rule is described in [docs/METHODOLOGY.md](docs/METHODOLOGY.md). Measurements on real datasets are in [docs/TESTING.md](docs/TESTING.md).
@@ -95,7 +97,7 @@ Every rule is described in [docs/METHODOLOGY.md](docs/METHODOLOGY.md). Measureme
 - **Documentation checks search for keywords** in English and French. Unusual wording can be missed.
 - **A missing license is missing information,** not proof of a violation, and nothing here is legal advice.
 - **OHLCV checks are simple consistency rules.** They do not look for gaps, split adjustments or delisted tickers.
-- **Hugging Face limits request rates.** When that happens, the report says which part is missing and suggests a retry.
+- **Hugging Face limits request rates.** All visitors share one pace, and small datasets bypass the limited API. If many very large datasets are checked at once, a report can still be partial. It then says which part is missing.
 
 ## Privacy and safety
 
@@ -114,7 +116,7 @@ npm --prefix web test
 npm --prefix web run dev   # with `datasetdoctor serve` running
 ```
 
-Python with FastAPI, httpx, PyArrow and Pillow. React and TypeScript, with no chart or UI library. DuckDB was considered and left out: the row API gives a better bounded sample than remote scans.
+Python with FastAPI, httpx, PyArrow and Pillow. React and TypeScript, with no chart or UI library. DuckDB was considered and left out: PyArrow reads the few row groups needed, with a strict byte budget.
 
 To deploy on Hugging Face Spaces, see [docs/DEPLOY.md](docs/DEPLOY.md).
 

@@ -55,6 +55,8 @@ class FakeHub:
         self.size_split: dict[str, Any] = {}
         self.partial = False
         self.schemas = [pa.schema([("id", pa.int64()), ("city", pa.string())])] * 2
+        self.arrow: pa.Schema | None = None  # set it to serve a real Parquet file holding every row
+        self._file: bytes | None = None
         self.override: dict[str, Any] = {}
         self.requests: list[httpx.Request] = []
 
@@ -62,6 +64,14 @@ class FakeHub:
         buffer = io.BytesIO()
         pq.write_table(schema.empty_table(), buffer)
         return buffer.getvalue()
+
+    def parquet_file(self) -> bytes:
+        if self._file is None:
+            buffer = io.BytesIO()
+            table = pa.Table.from_pylist([self.make_row(i) for i in range(self.total)], schema=self.arrow)
+            pq.write_table(table, buffer, row_group_size=1000)
+            self._file = buffer.getvalue()
+        return self._file
 
     async def __call__(self, request: httpx.Request) -> httpx.Response:
         """Answer as a real network stream, so byte accounting takes the same path as in production."""
@@ -109,6 +119,14 @@ class FakeHub:
             if self.stats is None:
                 return httpx.Response(404, headers={"x-error-code": "ResponseNotFound"}, json={"error": "Not found."})
             return httpx.Response(200, json=self.stats)
+        if name == "parquet" and self.arrow:
+            return httpx.Response(200, json={"partial": self.partial, "parquet_files": [
+                {**where, "url": f"https://huggingface.co/datasets/{self.id}/resolve/x/0000.parquet",
+                 "filename": "0000.parquet", "size": len(self.parquet_file())}]})
+        if name == "file" and self.arrow:
+            low, high = request.headers["range"].removeprefix("bytes=").split("-")
+            data = self.parquet_file()
+            return httpx.Response(206, content=data[int(low):int(high) + 1] if low else data[-int(high):])
         if name == "parquet":
             files = [{**where, "url": f"https://huggingface.co/datasets/{self.id}/resolve/x/{i:04}.parquet",
                       "filename": f"{i:04}.parquet", "size": 10**5} for i in range(len(self.schemas))]
@@ -128,7 +146,7 @@ class FakeHub:
         raise AssertionError(f"unexpected request {request.url}")
 
 
-FAST = Limits(request_timeout_s=0.5, audit_deadline_s=12, backoff_s=(0.01, 0.01))
+FAST = Limits(request_timeout_s=0.5, audit_deadline_s=12, cooldown_s=0.01, queue_s=1, row_calls_per_minute=1000)
 
 
 @pytest.fixture

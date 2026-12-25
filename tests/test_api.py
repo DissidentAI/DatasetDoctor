@@ -117,3 +117,12 @@ def test_static_files_cannot_escape_the_web_folder(client):
 
 def test_examples_show_no_figures_before_an_audit(client):
     assert all(e["summary"] is None for e in client.get("/api/examples").json())
+
+
+def test_examples_keep_their_last_real_result(client, monkeypatch):
+    service = client.app.state.service
+    monkeypatch.setattr("datasetdoctor.api.EXAMPLES", ("acme/demo",))
+    client.get("/api/audit", params={"dataset": "acme/demo"})
+    for key, (_, report) in list(service._cache.items()):
+        service._cache[key] = (0, report)  # long expired
+    assert client.get("/api/examples").json()[0]["summary"]["coverage"]["sampled_rows"] == 1000

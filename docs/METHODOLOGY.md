@@ -19,16 +19,19 @@ These results are never combined into a score.
 | `huggingface.co/datasets/{id}/raw/main/README.md` | Documentation checks |
 | `/splits`, `/size`, `/info`, `/is-valid`, `/parquet` | Subsets, row counts, schema, coverage, file list |
 | `/statistics` | Missing values, constants, bounds, label balance, charts |
-| `/rows`, or `/first-rows` as a fallback | Row sample |
 | Parquet footers, by HTTP range request | Schema consistency, row groups, compression |
+| Parquet row groups, by HTTP range request | Row sample, when this costs 5 MB or less |
+| `/rows`, or `/first-rows` as a last resort | Row sample otherwise |
 
 ## Sample
 
 - A split of 1,000 rows or fewer is read in full, and the report says so.
 - Otherwise, 10 windows of 100 consecutive rows are read at evenly spaced positions, first and last rows included.
 - Consecutive rows make it possible to see neighbouring duplicates and time order. They are not a random sample, so no rate is extrapolated to the whole dataset.
-- When rows are heavy, windows get shorter to stay within the byte budget.
-- If Hugging Face limits the request rate, refused windows are tried again after 2 and 4 seconds, then marked as not read.
+- Rows come straight from Parquet when the split has at most 3 files, holds no images or audio, and the row groups needed weigh 5 MB or less. Both paths return the same rows.
+- With the row API, windows get shorter when rows are heavy, to stay within the byte budget.
+- The row API blocks an address that asks too fast. All audits of one server share a pace of 30 calls per minute, and pause after a refusal: 4 seconds, then 8, then 16.
+- Refused windows are read from Parquet if the budget allows, then asked again. What is still missing is marked as not read.
 
 ## Checks
 

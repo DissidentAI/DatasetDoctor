@@ -162,10 +162,7 @@ async def _warm(service: AuditService) -> None:
 
 
 def _example(service: AuditService, name: str) -> dict[str, Any]:
-    try:
-        report = service.cached(parse_dataset_ref(name))
-    except AuditError:
-        report = None
+    report = service.last(parse_dataset_ref(name))
     if report is None:
         return {"id": name, "summary": None}
     return {"id": name, "summary": {

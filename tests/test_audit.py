@@ -138,17 +138,14 @@ async def test_rate_limit_mid_audit(hub, audit):
 
 
 async def test_short_rate_limit_is_recovered(hub, audit):
-    refused = []
+    calls = []
 
-    def once(request):
-        offset = request.url.params["offset"]
-        if offset in refused or offset == "0":
-            return None
-        refused.append(offset)
-        return httpx.Response(429)
-    hub.override["rows"] = once
+    def blocked_for_a_moment(request):
+        calls.append(request)
+        return httpx.Response(429) if 2 <= len(calls) <= 5 else None
+    hub.override["rows"] = blocked_for_a_moment
     report = await audit()
-    assert len(refused) == 9 and report["coverage"]["sampled_rows"] == 1000
+    assert len(calls) > 10 and report["coverage"]["sampled_rows"] == 1000
     assert report["degraded"] == [] and len(report["coverage"]["windows"]) == 10
     assert report["coverage"]["requests"] <= FAST.max_requests
 

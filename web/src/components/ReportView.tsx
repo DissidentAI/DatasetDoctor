@@ -59,7 +59,7 @@ export function ReportView({ report, onOpen, onAgain }: { report: Report; onOpen
             )}
           </div>
         )}
-        {report.degraded.length > 0 && <p className="notice" role="status">{t.degraded}</p>}
+        {report.degraded.length > 0 && <p className="notice" role="status">{report.degraded.every((s) => s === "rate_limited") ? t.throttled : t.degraded}</p>}
         {size.rows !== null && size.rows > 0 && (
           <div className="report-core">
             <Core legend rows={size.rows} windows={coverage.windows} statsRows={coverage.stats_rows} statsPartial={coverage.stats_partial} fullRead={coverage.full_read} />

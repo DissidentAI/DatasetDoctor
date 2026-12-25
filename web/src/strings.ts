@@ -39,7 +39,7 @@ const en = {
   checking: "Checking", readSoFar: "Read so far",
   stepNames: {
     hub: "Dataset card metadata", splits: "Subsets and splits", "is-valid": "Viewer availability", size: "Row counts", readme: "README",
-    info: "Schema", statistics: "Official statistics", parquet: "Parquet file list", rows: "Row sample", "first-rows": "Preview rows", footer: "Parquet footers",
+    info: "Schema", statistics: "Official statistics", parquet: "Parquet file list", rows: "Row sample", "row-groups": "Row sample, from Parquet", "first-rows": "Preview rows", footer: "Parquet footers",
   } as Record<string, string>,
   states: {
     ok: "Read", waiting: "Waiting", not_found: "Not available", denied: "Login required", rate_limited: "Rate limited", timeout: "Timed out",
@@ -49,6 +49,7 @@ const en = {
   viewOnHub: "View on Hugging Face", openExplorer: "Open in ParquetExplorer", again: "Check again",
   subset: "Subset", split: "Split", updated: "Updated", estimated: "estimated",
   degraded: "Part of this check failed on Hugging Face’s side. Wait a minute, then check again.",
+  throttled: "Many rows are being requested right now, so this sample is smaller than planned. Wait a minute, then check again.",
   all: "All", allChecks: "All checks", filter: "Filter by result", lookAt: "Worth a look",
   exampleRows: "Rows",
   notScore: "These are counts, not a score. A pass means nothing was found in what was read.",
@@ -134,7 +135,7 @@ const fr: typeof en = {
   checking: "Contrôle en cours", readSoFar: "Déjà lu",
   stepNames: {
     hub: "Métadonnées de la fiche", splits: "Sous-ensembles et splits", "is-valid": "Disponibilité du viewer", size: "Nombre de lignes", readme: "README",
-    info: "Schéma", statistics: "Statistiques officielles", parquet: "Liste des fichiers Parquet", rows: "Échantillon de lignes", "first-rows": "Aperçu des lignes", footer: "Pieds de fichiers Parquet",
+    info: "Schéma", statistics: "Statistiques officielles", parquet: "Liste des fichiers Parquet", rows: "Échantillon de lignes", "row-groups": "Échantillon, depuis Parquet", "first-rows": "Aperçu des lignes", footer: "Pieds de fichiers Parquet",
   },
   states: {
     ok: "Lu", waiting: "En attente", not_found: "Non disponible", denied: "Connexion requise", rate_limited: "Débit limité", timeout: "Délai dépassé",
@@ -144,6 +145,7 @@ const fr: typeof en = {
   viewOnHub: "Voir sur Hugging Face", openExplorer: "Ouvrir dans ParquetExplorer", again: "Vérifier à nouveau",
   subset: "Sous-ensemble", split: "Split", updated: "Mis à jour", estimated: "estimation",
   degraded: "Une partie du contrôle a échoué du côté de Hugging Face. Attendez une minute, puis vérifiez à nouveau.",
+  throttled: "Beaucoup de lignes sont demandées en ce moment : cet échantillon est plus petit que prévu. Attendez une minute, puis vérifiez à nouveau.",
   all: "Tous", allChecks: "Tous les contrôles", filter: "Filtrer par résultat", lookAt: "À regarder",
   exampleRows: "Lignes",
   notScore: "Ce sont des décomptes, pas une note. « Conforme » signifie que rien n’a été trouvé dans ce qui a été lu.",
