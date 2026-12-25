@@ -10,6 +10,8 @@ Measured on 24 and 25 December 2026, on Windows 11 with Python 3.14, Node 26 and
 | Python, real API | `pytest -m live` | 4 passed |
 | Web | `npm --prefix web test` | 6 passed |
 
+The [first CI run](https://github.com/DissidentAI/DatasetDoctor/actions/runs/51695050380), on Linux, also passed: offline tests with Python 3.11 and 3.13, web tests and build, and the Docker image, which was built, started and answered its health check.
+
 The offline suite runs against a simulated Hugging Face. It covers invalid and hostile addresses, private and gated datasets, missing or pending statistics, no license, no README, timeouts, rate limits, a 7.69 billion row dataset, an empty dataset, the byte budget, a server that ignores range requests, redirects to other hosts, and inputs built to slow down text matching.
 
 ## Real datasets
@@ -43,6 +45,6 @@ Checked in Chrome at 390, 1280 and 1440 pixels wide: no horizontal overflow and 
 
 ## Not tested
 
-- **The Docker image was not built.** Docker Desktop does not start on the test machine. The Space folder was instead installed and built from scratch elsewhere, then started with the settings of the Dockerfile. Linux packages exist for every dependency with Python 3.13. The CI workflow builds the image.
+- A real audit inside the Docker container. The CI only checks that the server answers.
 - Deployment on Hugging Face Spaces, and link previews on X, Reddit and LinkedIn, which need a public address.
 - Safari, Firefox and screen readers.
