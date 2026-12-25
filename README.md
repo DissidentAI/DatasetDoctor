@@ -2,11 +2,13 @@
 
 # DatasetDoctor
 
+[![Buy me a coffee](https://img.shields.io/badge/Buy_me_a_coffee-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=black)](https://gist.github.com/DissidentAI/13586888094ffe224583055533c2e876)
+
 **Check your dataset before you train.** Paste the address of any public Hugging Face dataset and get a readable report in a few seconds, without downloading the dataset.
 
 ![A live check of a dataset with 7.69 billion rows](docs/media/demo.gif)
 
-*A real check, recorded live: 7.69 billion rows, 87.7 GB, 220 KB transferred. [Watch it in full quality](docs/media/demo.mp4) (18 seconds, no sound).*
+*A live check of [1-Minute OHLCV — U.S. Stock Market](https://huggingface.co/datasets/DissidentAI/OHLCV-1m-PARQUET_1992_2026_MARKET_DATA): 7.69 billion rows, 87.7 GB, 220 KB transferred. [Watch it in full quality](docs/media/demo.mp4) (18 seconds, no sound).*
 
 ## Why
 
